@@ -162,11 +162,11 @@ class VocabParallelEmbeddingShardIndices:
 @torch.compile(dynamic=True, backend=current_platform.simple_compile_backend)
 def get_masked_input_and_mask(
     input_: torch.Tensor,
-    org_vocab_start_index: int,
-    org_vocab_end_index: int,
-    num_org_vocab_padding: int,
-    added_vocab_start_index: int,
-    added_vocab_end_index: int,
+    org_vocab_start_index: int | torch.Tensor,
+    org_vocab_end_index: int | torch.Tensor,
+    num_org_vocab_padding: int | torch.Tensor,
+    added_vocab_start_index: int | torch.Tensor,
+    added_vocab_end_index: int | torch.Tensor,
 ) -> tuple[torch.Tensor, torch.Tensor]:
     # torch.compile will fuse all of the pointwise ops below
     # into a single kernel, making it very fast
@@ -264,6 +264,39 @@ class VocabParallelEmbedding(PluggableLayer):
             self.org_vocab_size,
             tp_rank,
             self.tp_size,
+        )
+        self.register_buffer(
+            "org_vocab_start_index_tensor",
+            torch.tensor(
+                self.shard_indices.org_vocab_start_index, dtype=torch.int32
+            ),
+            persistent=False,
+        )
+        self.register_buffer(
+            "org_vocab_end_index_tensor",
+            torch.tensor(self.shard_indices.org_vocab_end_index, dtype=torch.int32),
+            persistent=False,
+        )
+        self.register_buffer(
+            "num_org_vocab_padding_tensor",
+            torch.tensor(
+                self.shard_indices.num_org_vocab_padding, dtype=torch.int32
+            ),
+            persistent=False,
+        )
+        self.register_buffer(
+            "added_vocab_start_index_tensor",
+            torch.tensor(
+                self.shard_indices.added_vocab_start_index, dtype=torch.int32
+            ),
+            persistent=False,
+        )
+        self.register_buffer(
+            "added_vocab_end_index_tensor",
+            torch.tensor(
+                self.shard_indices.added_vocab_end_index, dtype=torch.int32
+            ),
+            persistent=False,
         )
         self.embedding_dim = embedding_dim
 
@@ -472,11 +505,11 @@ class VocabParallelEmbedding(PluggableLayer):
             # Build the mask.
             masked_input, input_mask = get_masked_input_and_mask(
                 input_,
-                self.shard_indices.org_vocab_start_index,
-                self.shard_indices.org_vocab_end_index,
-                self.shard_indices.num_org_vocab_padding,
-                self.shard_indices.added_vocab_start_index,
-                self.shard_indices.added_vocab_end_index,
+                self.org_vocab_start_index_tensor.to(input_.device),
+                self.org_vocab_end_index_tensor.to(input_.device),
+                self.num_org_vocab_padding_tensor.to(input_.device),
+                self.added_vocab_start_index_tensor.to(input_.device),
+                self.added_vocab_end_index_tensor.to(input_.device),
             )
         else:
             masked_input = input_
